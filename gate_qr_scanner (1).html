@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>入場ゲート バーコード／QRスキャナ入力システム</title>
+  <!-- 任意：補助カメラ用ライブラリ (html5-qrcode) -->
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <!-- テスト用コード生成ライブラリ -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg-dark: #0f172a;
+      --card-bg: #1e293b;
+      --text-main: #f8fafc;
+      --text-sub: #94a3b8;
+      --ok-bg: #16a34a;
+      --warn-bg: #d97706;
+      --ng-bg: #dc2626;
+      --accent: #38bdf8;
+      --scanner-active: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background-color: #020617;
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #334155;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .gate-badge {
+      background: var(--accent);
+      color: #020617;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+
+    h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    select, button {
+      background-color: var(--card-bg);
+      color: var(--text-main);
+      border: 1px solid #475569;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background-color: #334155;
+    }
+
+    button.primary {
+      background-color: var(--accent);
+      color: #020617;
+      font-weight: 700;
+      border: none;
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      padding: 16px;
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 900px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background-color: var(--card-bg);
+      border-radius: 14px;
+      padding: 18px;
+      border: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel-title {
+      font-size: 0.95rem;
+      color: var(--text-sub);
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* バーコードリーダー待機ステータスカード */
+    .scanner-ready-card {
+      background: #020617;
+      border: 2px solid var(--scanner-active);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .scanner-status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pulse-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      color: #4ade80;
+      font-size: 1rem;
+    }
+
+    .pulse-dot::before {
+      content: "";
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.25);
+    }
+
+    .scan-buffer-preview {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      color: #bae6fd;
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .scan-hint {
+      font-size: 0.8rem;
+      color: var(--text-sub);
+      line-height: 1.45;
+    }
+
+    /* 判定結果バナー */
+    .result-box {
+      border-radius: 12px;
+      padding: 22px;
+      text-align: center;
+      background-color: #0f172a;
+      border: 2px solid #334155;
+      transition: all 0.2s ease;
+    }
+
+    .result-box.status-ok {
+      background-color: var(--ok-bg);
+      border-color: #4ade80;
+    }
+
+    .result-box.status-warn {
+      background-color: var(--warn-bg);
+      border-color: #fbbf24;
+    }
+
+    .result-box.status-ng {
+      background-color: var(--ng-bg);
+      border-color: #f87171;
+    }
+
+    .result-status {
+      font-size: 2rem;
+      font-weight: 900;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+    }
+
+    .result-detail {
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .result-sub {
+      font-size: 0.85rem;
+      opacity: 0.92;
+      margin-top: 6px;
+    }
+
+    /* 入力欄 */
+    .manual-input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      background-color: #0f172a;
+      border: 1px solid #475569;
+      color: var(--text-main);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 1rem;
+    }
+
+    input[type="text"]:focus {
+      outline: 2px solid var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* 補助カメラ領域（デフォルト非表示） */
+    .sub-camera-box {
+      display: none;
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 12px;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sub-camera-box.open {
+      display: flex;
+    }
+
+    #reader {
+      width: 100%;
+      border-radius: 8px;
+      overflow: hidden;
+      min-height: 220px;
+    }
+
+    /* 統計バー */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .stat-card {
+      background-color: #0f172a;
+      padding: 12px;
+      border-radius: 10px;
+      text-align: center;
+      border: 1px solid #334155;
+    }
+
+    .stat-num {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .stat-label {
+      font-size: 0.78rem;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+
+    /* 履歴リスト */
+    .log-list {
+      flex: 1;
+      overflow-y: auto;
+      max-height: 450px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .log-item {
+      background-color: #0f172a;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border-left: 5px solid #64748b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.88rem;
+    }
+
+    .log-item.ok { border-left-color: #22c55e; }
+    .log-item.warn { border-left-color: #f59e0b; }
+    .log-item.ng { border-left-color: #ef4444; }
+
+    /* モーダル */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.8);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 50;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background: var(--card-bg);
+      border: 1px solid #475569;
+      border-radius: 14px;
+      max-width: 560px;
+      width: 100%;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .qr-preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+    }
+
+    .qr-card {
+      background: #ffffff;
+      color: #0f172a;
+      padding: 12px;
+      border-radius: 10px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .qr-card small {
+      font-size: 0.72rem;
+      color: #334155;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="header-left">
+      <span class="gate-badge">BARCODE GATE</span>
+      <h1>入場ゲート バーコードリーダー入力</h1>
+    </div>
+    <div class="header-controls">
+      <select id="facilitySelect" title="拠点選択">
+        <option value="TOYOKAWA">TOYOKAWA</option>
+        <option value="新TOYOKAWA">新TOYOKAWA</option>
+      </select>
+      <button onclick="openTestModal()">テスト用コード発券</button>
+      <button onclick="toggleFullScreen()">全画面</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 左パネル：バーコードリーダー受信＆判定 -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>🔫 バーコードリーダー入力</span>
+        <span id="clockDisplay">--:--:--</span>
+      </div>
+
+      <!-- リーダーステータス表示 -->
+      <div class="scanner-ready-card">
+        <div class="scanner-status-row">
+          <span class="pulse-dot">リーダー読取待機中（常時受付）</span>
+          <span id="lastScanSource" style="font-size:0.8rem; color:#94a3b8;">入力方式: HIDスキャナ / 手動</span>
+        </div>
+        <div class="scan-buffer-preview">
+          <span>受信バッファ: <strong id="scanBufferText">-</strong></span>
+          <button type="button" onclick="clearScanBuffer()" style="padding:3px 8px; font-size:0.75rem;">クリア</button>
+        </div>
+        <p class="scan-hint">
+          USB / Bluetooth（HIDキーボードモード）のバーコード／QRリーダーでスキャンすると、末尾の <strong>Enter</strong> を検知して自動照合します。入力欄にフォーカスがなくても画面全体で受信します。
+        </p>
+      </div>
+
+      <!-- 判定結果ディスプレイ -->
+      <div id="resultBox" class="result-box">
+        <div id="resultStatus" class="result-status">待機中</div>
+        <div id="resultDetail" class="result-detail">バーコードまたはQRコードを読み取ってください</div>
+        <div id="resultSub" class="result-sub">リーダー読取・手動入力に対応しています</div>
+      </div>
+
+      <!-- 手動／入力欄（フォーカス維持・手動照合用） -->
+      <form class="manual-input-row" onsubmit="handleManualSubmit(event)">
+        <input type="text" id="manualCodeInput" placeholder="コードを手動入力して Enter または「照合」..." autocomplete="off" />
+        <button type="submit" class="primary">照合</button>
+      </form>
+
+      <!-- 補助カメラトグル（必要な場合のみ開く） -->
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button type="button" onclick="toggleSubCamera()" style="font-size:0.82rem;">📷 補助カメラを開く</button>
+        <label style="font-size:0.82rem; color:#cbd5e1; display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" id="autoFocusToggle" checked />
+          通常操作後に自動待機へ戻す
+        </label>
+      </div>
+
+      <div id="subCameraBox" class="sub-camera-box">
+        <div id="reader"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="primary" onclick="startScanner()">カメラ開始</button>
+          <button type="button" onclick="stopScanner()">カメラ停止</button>
+          <button type="button" onclick="switchCamera()">カメラ切替</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右パネル：入場状況＆履歴 -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>📊 本日のゲート通過状況</span>
+        <button type="button" onclick="resetDemoData()" style="font-size:0.78rem; padding:4px 8px;">テストデータ初期化</button>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-num" id="statEntered">0</div>
+          <div class="stat-label">入場済（人）</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="statValidTickets">0</div>
+          <div class="stat-label">有効チケット残</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="statRejected">0</div>
+          <div class="stat-label">エラー・重複</div>
+        </div>
+      </div>
+
+      <div class="panel-title" style="margin-top:4px;">
+        <span>🕒 読み取りログ（最新順）</span>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </section>
+  </main>
+
+  <!-- テスト用コード発券モーダル -->
+  <div id="testModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="panel-title">
+        <span>🎫 動作確認用サンプルチケット</span>
+        <button type="button" onclick="closeTestModal()">閉じる</button>
+      </div>
+      <p style="font-size:0.85rem; color:#cbd5e1;">
+        バーコードリーダーで読み取るか、「リーダー読取シミュレート」で自動入力（Enter送信）の動作を確認できます。
+      </p>
+      <div id="qrPreviewGrid" class="qr-preview-grid"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================
+     * 1. データ管理層（localStorage プロトタイプ / Firestore 連携可）
+     * =========================================================
+     */
+    const STORAGE_KEY_TICKETS = "gate_qr_tickets_v1";
+    const STORAGE_KEY_LOGS = "gate_qr_logs_v1";
+
+    const DEFAULT_TICKETS = [
+      {
+        ticketId: "TKT-2026-0001",
+        guestName: "山田 太郎（親子2名）",
+        plan: "1日フリーパス",
+        headcount: 2,
+        facility: "TOYOKAWA",
+        validDate: getTodayStr(),
+        status: "UNUSED",
+        usedAt: null
+      },
+      {
+        ticketId: "TKT-2026-0002",
+        guestName: "佐藤 花子（3名）",
+        plan: "2時間パック",
+        headcount: 3,
+        facility: "新TOYOKAWA",
+        validDate: getTodayStr(),
+        status: "UNUSED",
+        usedAt: null
+      },
+      {
+        ticketId: "TKT-2026-0003",
+        guestName: "鈴木 一郎（1名）",
+        plan: "会員回数券",
+        headcount: 1,
+        facility: "TOYOKAWA",
+        validDate: "2025-01-01",
+        status: "UNUSED",
+        usedAt: null
+      }
+    ];
+
+    function getTodayStr() {
+      const d = new Date();
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    function loadTickets() {
+      const raw = localStorage.getItem(STORAGE_KEY_TICKETS);
+      if (!raw) {
+        localStorage.setItem(STORAGE_KEY_TICKETS, JSON.stringify(DEFAULT_TICKETS));
+        return JSON.parse(JSON.stringify(DEFAULT_TICKETS));
+      }
+      return JSON.parse(raw);
+    }
+
+    function saveTickets(tickets) {
+      localStorage.setItem(STORAGE_KEY_TICKETS, JSON.stringify(tickets));
+    }
+
+    function loadLogs() {
+      const raw = localStorage.getItem(STORAGE_KEY_LOGS);
+      return raw ? JSON.parse(raw) : [];
+    }
+
+    function saveLogs(logs) {
+      localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs));
+    }
+
+    /**
+     * =========================================================
+     * 2. サウンド通知（Web Audio API）
+     * =========================================================
+     */
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playTone(type) {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      if (type === "ok") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.setValueAtTime(1320, now + 0.09);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      } else if (type === "warn") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.setValueAtTime(440, now + 0.14);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      } else {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(180, now);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+        osc.start(now);
+        osc.stop(now + 0.45);
+      }
+    }
+
+    /**
+     * =========================================================
+     * 3. バーコードリーダー（HIDキーボードウェッジ）受信制御
+     * =========================================================
+     * 多くのUSB/Bluetoothバーコードリーダーは高速で文字を入力した後に
+     * Enter（または Tab）を送信します。
+     * モーダルやセレクトボックス操作中を除き、画面全体でコードを受信します。
+     */
+    let scannerBuffer = "";
+    let scannerBufferTimer = null;
+
+    function updateBufferDisplay() {
+      document.getElementById("scanBufferText").textContent = scannerBuffer || "-";
+    }
+
+    function clearScanBuffer() {
+      scannerBuffer = "";
+      clearTimeout(scannerBufferTimer);
+      updateBufferDisplay();
+    }
+
+    document.addEventListener("keydown", (e) => {
+      // モーダル表示中や <select> 操作中は通常操作を優先
+      const modalOpen = document.getElementById("testModal").classList.contains("open");
+      const activeTag = document.activeElement ? document.activeElement.tagName : "";
+      if (modalOpen || activeTag === "SELECT") return;
+
+      // 入力欄にフォーカスがある場合はフォーム側の Enter 処理に任せる
+      if (activeTag === "INPUT" && document.activeElement.id === "manualCodeInput") {
+        if (e.key === "Enter") {
+          document.getElementById("lastScanSource").textContent = "入力方式: 入力欄 / リーダー";
+        }
+        return;
+      }
+
+      if (e.key === "Enter") {
+        if (scannerBuffer.trim().length > 0) {
+          e.preventDefault();
+          const codeToProcess = scannerBuffer.trim();
+          clearScanBuffer();
+          document.getElementById("lastScanSource").textContent = "入力方式: バーコードリーダー（Enter検知）";
+          processQrPayload(codeToProcess);
+        }
+        return;
+      }
+
+      // 印字可能文字（1文字）のみバッファに蓄積
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        scannerBuffer += e.key;
+        updateBufferDisplay();
+
+        // 途中のノイズや未完了入力が長時間残らないよう 400ms でリセット
+        clearTimeout(scannerBufferTimer);
+        scannerBufferTimer = setTimeout(() => {
+          clearScanBuffer();
+        }, 400);
+      }
+    });
+
+    // テスト用：バーコードリーダーが高速入力→Enterを送る挙動を再現
+    function simulateBarcodeReaderInput(code) {
+      clearScanBuffer();
+      document.getElementById("lastScanSource").textContent = "入力方式: バーコードリーダー（シミュレート）";
+      let i = 0;
+      const typingInterval = setInterval(() => {
+        if (i < code.length) {
+          scannerBuffer += code[i];
+          updateBufferDisplay();
+          i++;
+        } else {
+          clearInterval(typingInterval);
+          const finished = scannerBuffer.trim();
+          clearScanBuffer();
+          processQrPayload(finished);
+        }
+      }, 20);
+    }
+
+    /**
+     * =========================================================
+     * 4. チケット照合・ゲート判定ロジック
+     * =========================================================
+     */
+    let lastScannedCode = "";
+    let lastScannedTime = 0;
+    let resetBannerTimer = null;
+
+    function processQrPayload(rawText) {
+      const cleaned = (rawText || "").trim();
+      if (!cleaned) return;
+
+      const now = Date.now();
+      if (cleaned === lastScannedCode && now - lastScannedTime < 2500) {
+        return;
+      }
+      lastScannedCode = cleaned;
+      lastScannedTime = now;
+
+      let ticketId = cleaned;
+      try {
+        const parsed = JSON.parse(cleaned);
+        if (parsed && parsed.ticketId) ticketId = parsed.ticketId;
+      } catch (_) {}
+
+      const currentFacility = document.getElementById("facilitySelect").value;
+      const tickets = loadTickets();
+      const ticket = tickets.find(t => t.ticketId === ticketId);
+
+      if (!ticket) {
+        showJudgment("ng", "無効なチケット", `未登録のコードです（${ticketId}）`, "受付スタッフにお声がけください");
+        appendLog("ng", ticketId, "未登録チケット", currentFacility);
+        playTone("ng");
+        return;
+      }
+
+      if (ticket.status === "CANCELLED") {
+        showJudgment("ng", "キャンセル済", `${ticket.guestName} 様 / ${ticket.plan}`, "このチケットは取消済みです");
+        appendLog("ng", ticket.ticketId, `${ticket.guestName}（取消済）`, currentFacility);
+        playTone("ng");
+        return;
+      }
+
+      if (ticket.status === "USED") {
+        showJudgment("warn", "入場済み（重複）", `${ticket.guestName} 様（${ticket.headcount}名）`, `初回入場時刻: ${ticket.usedAt}`);
+        appendLog("warn", ticket.ticketId, `${ticket.guestName}（使用済重複）`, currentFacility);
+        playTone("warn");
+        return;
+      }
+
+      if (ticket.facility && ticket.facility !== currentFacility) {
+        showJudgment("ng", "施設が異なります", `予約施設: ${ticket.facility}（現在ゲート: ${currentFacility}）`, `${ticket.guestName} 様`);
+        appendLog("ng", ticket.ticketId, `${ticket.guestName}（施設違い: ${ticket.facility}）`, currentFacility);
+        playTone("ng");
+        return;
+      }
+
+      const today = getTodayStr();
+      if (ticket.validDate && ticket.validDate !== today) {
+        showJudgment("ng", "利用対象日外", `チケット有効日: ${ticket.validDate}（本日: ${today}）`, `${ticket.guestName} 様`);
+        appendLog("ng", ticket.ticketId, `${ticket.guestName}（日付外: ${ticket.validDate}）`, currentFacility);
+        playTone("ng");
+        return;
+      }
+
+      const timeStr = new Date().toLocaleTimeString("ja-JP");
+      ticket.status = "USED";
+      ticket.usedAt = timeStr;
+      saveTickets(tickets);
+
+      showJudgment(
+        "ok",
+        `入場OK（${ticket.headcount}名様）`,
+        `${ticket.guestName} 様 ｜ ${ticket.plan}`,
+        `チケットID: ${ticket.ticketId} ・ 通過時刻: ${timeStr}`
+      );
+      appendLog("ok", ticket.ticketId, `${ticket.guestName}（${ticket.headcount}名）`, currentFacility);
+      playTone("ok");
+      refreshStatsAndLogs();
+    }
+
+    function showJudgment(level, statusText, detailText, subText) {
+      const box = document.getElementById("resultBox");
+      box.className = `result-box status-${level}`;
+      document.getElementById("resultStatus").textContent = statusText;
+      document.getElementById("resultDetail").textContent = detailText;
+      document.getElementById("resultSub").textContent = subText;
+
+      clearTimeout(resetBannerTimer);
+      if (document.getElementById("autoFocusToggle").checked) {
+        resetBannerTimer = setTimeout(() => {
+          box.className = "result-box";
+          document.getElementById("resultStatus").textContent = "待機中";
+          document.getElementById("resultDetail").textContent = "次のバーコードまたはQRコードを読み取ってください";
+          document.getElementById("resultSub").textContent = "準備完了";
+        }, 4000);
+      }
+    }
+
+    function appendLog(level, ticketId, summary, facility) {
+      const logs = loadLogs();
+      logs.unshift({
+        time: new Date().toLocaleTimeString("ja-JP"),
+        level,
+        ticketId,
+        summary,
+        facility
+      });
+      if (logs.length > 100) logs.pop();
+      saveLogs(logs);
+      refreshStatsAndLogs();
+    }
+
+    function refreshStatsAndLogs() {
+      const tickets = loadTickets();
+      const logs = loadLogs();
+      const currentFacility = document.getElementById("facilitySelect").value;
+
+      const enteredCount = tickets
+        .filter(t => t.status === "USED" && t.facility === currentFacility)
+        .reduce((acc, t) => acc + (t.headcount || 1), 0);
+
+      const validCount = tickets
+        .filter(t => t.status === "UNUSED" && t.facility === currentFacility && t.validDate === getTodayStr())
+        .length;
+
+      const rejectedCount = logs.filter(l => l.level !== "ok" && l.facility === currentFacility).length;
+
+      document.getElementById("statEntered").textContent = enteredCount;
+      document.getElementById("statValidTickets").textContent = validCount;
+      document.getElementById("statRejected").textContent = rejectedCount;
+
+      const logList = document.getElementById("logList");
+      logList.innerHTML = "";
+      logs.forEach(item => {
+        const badge = item.level === "ok" ? "✅ 入場" : item.level === "warn" ? "⚠️ 重複" : "❌ 拒否";
+        const div = document.createElement("div");
+        div.className = `log-item ${item.level}`;
+        div.innerHTML = `
+          <div>
+            <strong>${badge}</strong> ${item.summary}<br>
+            <span style="color:#94a3b8; font-size:0.78rem;">${item.ticketId} ｜ ${item.facility}</span>
+          </div>
+          <div style="color:#cbd5e1; font-weight:600;">${item.time}</div>
+        `;
+        logList.appendChild(div);
+      });
+    }
+
+    function handleManualSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById("manualCodeInput");
+      document.getElementById("lastScanSource").textContent = "入力方式: 手動 / 入力欄照合";
+      processQrPayload(input.value);
+      input.value = "";
+      input.focus();
+    }
+
+    /**
+     * =========================================================
+     * 5. 補助カメラ制御（必要時のみ開閉）
+     * =========================================================
+     */
+    let html5QrCode = null;
+    let cameras = [];
+    let currentCameraIndex = 0;
+
+    async function toggleSubCamera() {
+      const box = document.getElementById("subCameraBox");
+      const willOpen = !box.classList.contains("open");
+      if (willOpen) {
+        box.classList.add("open");
+      } else {
+        await stopScanner();
+        box.classList.remove("open");
+      }
+    }
+
+    async function startScanner() {
+      try {
+        if (!html5QrCode) {
+          html5QrCode = new Html5Qrcode("reader");
+        }
+        if (html5QrCode.isScanning) return;
+
+        cameras = await Html5Qrcode.getCameras();
+        if (!cameras || cameras.length === 0) {
+          alert("カメラが見つかりません。カメラ権限を確認してください。");
+          return;
+        }
+
+        const cameraId = cameras[currentCameraIndex % cameras.length].id;
+        await html5QrCode.start(
+          cameraId,
+          { fps: 12, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            document.getElementById("lastScanSource").textContent = "入力方式: 補助カメラ";
+            processQrPayload(decodedText);
+          },
+          () => {}
+        );
+      } catch (err) {
+        console.error(err);
+        alert("カメラ起動エラー: HTTPSまたはlocalhostで開いているか確認してください。");
+      }
+    }
+
+    async function stopScanner() {
+      if (html5QrCode && html5QrCode.isScanning) {
+        await html5QrCode.stop();
+      }
+    }
+
+    async function switchCamera() {
+      if (cameras.length <= 1) return;
+      currentCameraIndex++;
+      await stopScanner();
+      await startScanner();
+    }
+
+    /**
+     * =========================================================
+     * 6. テスト用発券・ユーティリティ
+     * =========================================================
+     */
+    function openTestModal() {
+      const modal = document.getElementById("testModal");
+      const grid = document.getElementById("qrPreviewGrid");
+      grid.innerHTML = "";
+
+      const tickets = loadTickets();
+      tickets.forEach((t, idx) => {
+        const card = document.createElement("div");
+        card.className = "qr-card";
+        const qrDiv = document.createElement("div");
+        qrDiv.id = `qr-gen-${idx}`;
+
+        card.innerHTML = `<strong>${t.guestName}</strong><small>${t.facility} / ${t.plan}</small>`;
+        card.appendChild(qrDiv);
+
+        const idLabel = document.createElement("small");
+        idLabel.textContent = `${t.ticketId} (${t.status})`;
+        card.appendChild(idLabel);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "リーダー読取シミュレート";
+        btn.style.fontSize = "0.75rem";
+        btn.onclick = () => {
+          closeTestModal();
+          simulateBarcodeReaderInput(t.ticketId);
+        };
+        card.appendChild(btn);
+
+        grid.appendChild(card);
+
+        new QRCode(qrDiv, {
+          text: t.ticketId,
+          width: 105,
+          height: 105
+        });
+      });
+
+      modal.classList.add("open");
+    }
+
+    function closeTestModal() {
+      document.getElementById("testModal").classList.remove("open");
+    }
+
+    function resetDemoData() {
+      localStorage.setItem(STORAGE_KEY_TICKETS, JSON.stringify(DEFAULT_TICKETS));
+      localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify([]));
+      lastScannedCode = "";
+      clearScanBuffer();
+      refreshStatsAndLogs();
+      showJudgment("ok", "初期化完了", "テスト用チケットデータをリセットしました", "");
+    }
+
+    function toggleFullScreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    document.getElementById("facilitySelect").addEventListener("change", refreshStatsAndLogs);
+
+    setInterval(() => {
+      document.getElementById("clockDisplay").textContent = new Date().toLocaleTimeString("ja-JP");
+    }, 1000);
+
+    refreshStatsAndLogs();
+  </script>
+</body>
+</html>
